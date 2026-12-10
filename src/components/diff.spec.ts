@@ -21,4 +21,15 @@ describe('computeDiff', () => {
 		const rows = computeDiff(base, [{ ...base[0], quantity: 11 }, base[1]]);
 		expect(rows.find((r) => r.sku === 'SKU-A')?.kind).toBe('changed');
 	});
+
+	it('detects a description-only change as changed', () => {
+		// e.g. CR-2: same SKU, quantity and price, but a new supplier in the description.
+		const rows = computeDiff(base, [base[0], { ...base[1], description: 'Widget B (new supplier)' }]);
+		expect(rows.find((r) => r.sku === 'SKU-B')?.kind).toBe('changed');
+	});
+
+	it('marks an identical line as unchanged', () => {
+		const rows = computeDiff(base, [{ ...base[0] }, { ...base[1] }]);
+		expect(rows.map((r) => r.kind)).toEqual(['unchanged', 'unchanged']);
+	});
 });
