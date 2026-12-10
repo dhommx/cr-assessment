@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CrDetailComponent } from './cr-detail.component';
 import { SessionService } from '../../session/session.service';
+import { CrApiService } from '../../api/cr-api.service';
 import { users } from '../../api/fixtures';
 import { ReqUser } from '../../models/cr.models';
 
@@ -130,6 +131,144 @@ describe('CrDetailComponent', () => {
 			const fixture = await render(users.approver, 'CR-2'); // APPLIED: nothing left to decide
 			expect(approveBtn(fixture).disabled).toBe(true);
 			expect(rejectSection(fixture)).toBeNull();
+		});
+	});
+
+	describe('approve / reject actions', () => {
+		/**
+		 * Jest fake timers: `wait(ms)` moves a fake clock (and lets awaited promises settle), so a slow API
+		 * (latencyMs) is tested without real waiting. Angular's fakeAsync is not used because this project
+		 * compiles to native async/await, which zone.js cannot intercept. Latency is applied AFTER the page
+		 * has loaded, so only the action is slow.
+		 */
+		const wait = (ms = 0): Promise<void> => jest.advanceTimersByTimeAsync(ms);
+		beforeEach(() => jest.useFakeTimers());
+		afterEach(() => jest.useRealTimers());
+
+		async function setup(
+			user: ReqUser,
+			id: string,
+			latencyMs = 0,
+		): Promise<{ fixture: ComponentFixture<CrDetailComponent>; api: CrApiService }> {
+			TestBed.configureTestingModule({
+				imports: [CrDetailComponent],
+				providers: [{ provide: SessionService, useValue: { user } }],
+			});
+			const fixture = TestBed.createComponent(CrDetailComponent);
+			const api = TestBed.inject(CrApiService);
+			fixture.componentInstance.id = id;
+			fixture.detectChanges();
+			await wait();
+			fixture.detectChanges();
+			api.latencyMs = latencyMs;
+			return { fixture, api };
+		}
+		const el = <T extends Element>(f: ComponentFixture<CrDetailComponent>, sel: string): T | null => f.nativeElement.querySelector(sel);
+		const status = (f: ComponentFixture<CrDetailComponent>): string =>
+			(el<HTMLElement>(f, '.cr-detail__header .cr-status')?.textContent ?? '').trim();
+		const click = (f: ComponentFixture<CrDetailComponent>, sel: string): void => {
+			el<HTMLButtonElement>(f, sel)?.click();
+			f.detectChanges();
+		};
+		function typeReason(f: ComponentFixture<CrDetailComponent>, text: string): void {
+			const box = el<HTMLTextAreaElement>(f, '.cr-actions__reason');
+			if (!box) throw new Error('reason box not rendered');
+			box.value = text;
+			box.dispatchEvent(new Event('input'));
+			f.detectChanges();
+		}
+
+		it('approves: shows the new status and the new timeline entry, and offers no further action', async () => {
+			const { fixture } = await setup(users.approver, 'CR-1');
+			click(fixture, '.cr-actions__approve');
+			await wait();
+			fixture.detectChanges();
+			expect(status(fixture)).toBe('APPROVED');
+			const actions = Array.from(fixture.nativeElement.querySelectorAll('.cr-timeline__action') as NodeListOf<HTMLElement>).map((e) =>
+				(e.textContent ?? '').trim(),
+			);
+			expect(actions[actions.length - 1]).toBe('APPROVE');
+			expect(el<HTMLButtonElement>(fixture, '.cr-actions__approve')?.disabled).toBe(true);
+			expect(el(fixture, '.cr-actions__reject')).toBeNull();
+			expect(el(fixture, '.cr-actions__error')).toBeNull();
+		});
+
+		it('while a slow approve is in flight: shows progress, disables both actions, and ignores a second click', async () => {
+			const { fixture, api } = await setup(users.approver, 'CR-1', 1000);
+			const approveSpy = jest.spyOn(api, 'approve');
+			typeReason(fixture, 'some reason'); // so Reject would otherwise be enabled
+			click(fixture, '.cr-actions__approve');
+			await wait(500);
+			fixture.detectChanges();
+			expect(el(fixture, '.cr-actions__pending')).not.toBeNull();
+			expect(el<HTMLButtonElement>(fixture, '.cr-actions__approve')?.disabled).toBe(true);
+			expect(el<HTMLButtonElement>(fixture, '.cr-actions__reject-btn')?.disabled).toBe(true);
+			void fixture.componentInstance.approve(); // a double click that slips past the disabled button
+			void fixture.componentInstance.reject();
+			await wait(1000);
+			fixture.detectChanges();
+			expect(approveSpy).toHaveBeenCalledTimes(1);
+			expect(fixture.componentInstance.detail?.audit.filter((e) => e.action === 'APPROVE').length).toBe(1);
+			expect(el(fixture, '.cr-actions__pending')).toBeNull();
+			expect(status(fixture)).toBe('APPROVED');
+		});
+
+		it('on a failed approve: keeps the page, shows the error, and re-syncs the status with the server', async () => {
+			const { fixture, api } = await setup(users.approver, 'CR-1');
+			api.failNext = true;
+			click(fixture, '.cr-actions__approve');
+			await jest.runAllTimersAsync(); // the failed action, then the quiet re-read that follows it
+			fixture.detectChanges();
+			expect(el(fixture, '.cr-actions__error')?.textContent).toContain("Couldn't approve this change request: Network error");
+			expect(el(fixture, '.cr-detail__header h2')?.textContent).toContain('Add 1 unit of SKU-A'); // page not replaced by an error
+			expect(el(fixture, '.cr-detail__error')).toBeNull();
+			expect(fixture.componentInstance.submitting).toBe(false);
+			// The mock API records the change before failing the response (as a real server can).
+			// After re-reading, the view shows that real status instead of offering Approve again.
+			expect(status(fixture)).toBe('APPROVED');
+		});
+
+		it('rejects with the trimmed reason and records it on the timeline', async () => {
+			const { fixture } = await setup(users.approver, 'CR-1');
+			typeReason(fixture, '  Not in this quarter’s budget  ');
+			click(fixture, '.cr-actions__reject-btn');
+			await wait();
+			fixture.detectChanges();
+			expect(status(fixture)).toBe('REJECTED');
+			const last = fixture.componentInstance.timeline[fixture.componentInstance.timeline.length - 1];
+			expect(last).toEqual(expect.objectContaining({ action: 'REJECT', byUserId: 'mona', note: 'Not in this quarter’s budget' }));
+			expect(el(fixture, '.cr-timeline__note')?.textContent).toContain('Not in this quarter’s budget');
+			expect(el(fixture, '.cr-actions__reject')).toBeNull();
+		});
+
+		it('does not call the API when reject() runs without a valid reason, and shows the reason error', async () => {
+			const { fixture, api } = await setup(users.approver, 'CR-1');
+			const rejectSpy = jest.spyOn(api, 'reject');
+			void fixture.componentInstance.reject();
+			await wait();
+			fixture.detectChanges();
+			expect(rejectSpy).not.toHaveBeenCalled();
+			expect(el(fixture, '.cr-actions__reason-error')).not.toBeNull();
+			expect(status(fixture)).toBe('PENDING_APPROVAL');
+		});
+
+		it('on a failed reject: shows the error and keeps the page', async () => {
+			const { fixture, api } = await setup(users.approver, 'CR-1');
+			typeReason(fixture, 'Duplicate request');
+			api.failNext = true;
+			click(fixture, '.cr-actions__reject-btn');
+			await jest.runAllTimersAsync(); // the failed action, then the quiet re-read that follows it
+			fixture.detectChanges();
+			expect(el(fixture, '.cr-actions__error')?.textContent).toContain("Couldn't reject this change request: Network error");
+			expect(el(fixture, '.cr-detail__header h2')).not.toBeNull();
+		});
+
+		it('never calls the API for a read-only viewer, even if approve() is called directly', async () => {
+			const { fixture, api } = await setup(users.viewer, 'CR-1');
+			const approveSpy = jest.spyOn(api, 'approve');
+			void fixture.componentInstance.approve();
+			await wait();
+			expect(approveSpy).not.toHaveBeenCalled();
 		});
 	});
 });

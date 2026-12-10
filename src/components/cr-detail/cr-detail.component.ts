@@ -90,13 +90,55 @@ export class CrDetailComponent implements OnInit {
 	}
 
 	async approve(): Promise<void> {
-		// TODO: perform the approve action through the API and reflect the outcome in the view.
-		throw new Error('approve() not implemented');
+		// Re-check here, not only in the template: a disabled button stops clicks, not direct calls.
+		if (!this.canApprove || this.submitting) return;
+		await this.runAction('approve', (cr, at) => this.api.approve(this.session.user, cr.id, at));
 	}
 
 	async reject(): Promise<void> {
-		// TODO: require a valid rejectControl, then perform the reject action through the API and
-		//       reflect the outcome in the view.
-		throw new Error('reject() not implemented');
+		if (!this.canReject || this.submitting) return;
+		if (this.rejectControl.invalid) {
+			this.rejectControl.markAsTouched(); // surface "Please enter a reason." instead of failing silently
+			return;
+		}
+		const reason = this.rejectControl.value.trim();
+		const ok = await this.runAction('reject', (cr, at) => this.api.reject(this.session.user, cr.id, at, reason));
+		if (ok) this.rejectControl.reset();
+	}
+
+	/**
+	 * Shared flow for a decision. While the call is in flight `submitting` is true, which disables both
+	 * buttons, so a second click on a slow network cannot send a second request.
+	 * - success: show the CR the API returned (new status + new audit entry);
+	 * - failure: keep the page, show `actionError`, then quietly re-read the CR, because a request that
+	 *   errored may still have been applied on the server, and the buttons must reflect the real status.
+	 * Returns whether the action succeeded.
+	 */
+	private async runAction(label: 'approve' | 'reject', call: (cr: CrDetail, at: string) => Promise<CrDetail>): Promise<boolean> {
+		const cr = this.detail;
+		if (!cr) return false;
+		this.submitting = true;
+		this.actionError = undefined;
+		try {
+			const updated = await call(cr, new Date().toISOString());
+			if (this.detail?.id === cr.id) this.state = { status: 'loaded', data: updated };
+			return true;
+		} catch (err) {
+			this.actionError = `Couldn't ${label} this change request: ${(err as Error).message}. Please try again.`;
+			await this.refresh(cr.id);
+			return false;
+		} finally {
+			this.submitting = false;
+		}
+	}
+
+	/** Re-read the CR without switching to the loading state; on failure keep what is on screen. */
+	private async refresh(id: string): Promise<void> {
+		try {
+			const latest = await this.api.getChangeRequest(this.session.user, id);
+			if (this.detail?.id === id) this.state = { status: 'loaded', data: latest };
+		} catch {
+			// The page still shows the last known state and actionError explains what happened.
+		}
 	}
 }
