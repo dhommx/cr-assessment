@@ -18,7 +18,13 @@
 
 	<p *ngIf="state.status === 'empty'" class="cr-list__empty">No change requests to show.</p>
 
-	<table *ngIf="state.status === 'loaded'" class="cr-list__table">
+	<!-- The org has change requests, but none match the chosen status: different from the 'empty' state above. -->
+	<p *ngIf="state.status === 'loaded' && visibleRows.length === 0" class="cr-list__no-match">
+		No change requests with status {{ statusFilter }}.
+		<button type="button" class="cr-list__clear-filter" (click)="onFilterChange('ALL')">Show all</button>
+	</p>
+
+	<table *ngIf="state.status === 'loaded' && visibleRows.length > 0" class="cr-list__table">
 		<thead>
 			<tr>
 				<th>ID</th>
