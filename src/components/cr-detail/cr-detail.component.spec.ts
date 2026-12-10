@@ -67,6 +67,49 @@ describe('CrDetailComponent', () => {
 		});
 	});
 
+	describe('reject reason validation', () => {
+		const q = <T extends Element>(f: ComponentFixture<CrDetailComponent>, sel: string): T | null => f.nativeElement.querySelector(sel);
+		/** Type into the reason box and leave it, as a user would. */
+		function typeReason(f: ComponentFixture<CrDetailComponent>, text: string): void {
+			const box = q<HTMLTextAreaElement>(f, '.cr-actions__reason');
+			if (!box) throw new Error('reason box not rendered');
+			box.value = text;
+			box.dispatchEvent(new Event('input'));
+			box.dispatchEvent(new Event('blur'));
+			f.detectChanges();
+		}
+		const rejectBtn = (f: ComponentFixture<CrDetailComponent>) => q<HTMLButtonElement>(f, '.cr-actions__reject-btn');
+		const reasonError = (f: ComponentFixture<CrDetailComponent>) => q<HTMLElement>(f, '.cr-actions__reason-error');
+
+		it('disables Reject until a reason is entered, without nagging before the user has typed', async () => {
+			const fixture = await render(users.approver, 'CR-1');
+			expect(rejectBtn(fixture)?.disabled).toBe(true);
+			expect(reasonError(fixture)).toBeNull();
+		});
+
+		it('enables Reject once a reason is entered', async () => {
+			const fixture = await render(users.approver, 'CR-1');
+			typeReason(fixture, 'Quantity not budgeted this quarter');
+			expect(rejectBtn(fixture)?.disabled).toBe(false);
+			expect(reasonError(fixture)).toBeNull();
+		});
+
+		it('treats a whitespace-only reason as missing and shows the error after the box is left', async () => {
+			const fixture = await render(users.approver, 'CR-1');
+			typeReason(fixture, '   ');
+			expect(rejectBtn(fixture)?.disabled).toBe(true);
+			expect(reasonError(fixture)?.textContent).toContain('Please enter a reason');
+		});
+
+		it('disables Reject again when the reason is cleared', async () => {
+			const fixture = await render(users.approver, 'CR-1');
+			typeReason(fixture, 'Not needed');
+			typeReason(fixture, '');
+			expect(rejectBtn(fixture)?.disabled).toBe(true);
+			expect(reasonError(fixture)).not.toBeNull();
+		});
+	});
+
 	describe('permission gating (status AND policy)', () => {
 		const approveBtn = (f: ComponentFixture<CrDetailComponent>): HTMLButtonElement => f.nativeElement.querySelector('.cr-actions__approve');
 		const rejectSection = (f: ComponentFixture<CrDetailComponent>): HTMLElement | null =>

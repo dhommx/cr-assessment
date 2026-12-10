@@ -1,6 +1,6 @@
 import { Component, Input, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { AbstractControl, FormControl, ReactiveFormsModule, ValidationErrors } from '@angular/forms';
 import { CrApiService } from '../../api/cr-api.service';
 import { SessionService } from '../../session/session.service';
 import { CrDetail, TimelineEntry } from '../../models/cr.models';
@@ -8,6 +8,14 @@ import { idle, loading, ViewState } from '../../common/view-state';
 import { computeDiff, DiffRow } from '../diff.util';
 import { formatMoney } from '../../common/money.util';
 import { canApprovePolicy } from '../../common/permissions';
+
+/**
+ * Like Validators.required, but whitespace-only text also counts as missing:
+ * a reason of "   " tells the requester nothing about why their CR was rejected.
+ */
+export function requiredReason(control: AbstractControl<string>): ValidationErrors | null {
+	return control.value.trim() ? null : { required: true };
+}
 
 /**
  * Change Request DETAIL page: loads a CR and renders the diff/preview, the approval timeline, and
@@ -26,8 +34,8 @@ export class CrDetailComponent implements OnInit {
 	state: ViewState<CrDetail> = idle();
 	submitting = false;
 	actionError?: string;
-	// TODO: add validation so the form is invalid until a reason is entered.
-	rejectControl = new FormControl('', { nonNullable: true });
+	/** Reason for rejecting; invalid (so Reject stays disabled) until it has non-blank text. */
+	rejectControl = new FormControl('', { nonNullable: true, validators: [requiredReason] });
 
 	constructor(private readonly api: CrApiService, private readonly session: SessionService) {}
 
