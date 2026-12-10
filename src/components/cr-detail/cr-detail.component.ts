@@ -56,8 +56,10 @@ export class CrDetailComponent implements OnInit {
 
 	/** Approval timeline, oldest-first. */
 	get timeline(): TimelineEntry[] {
-		// TODO: return the audit entries ordered chronologically (oldest first).
-		return this.detail?.audit ?? [];
+		// Copy before sorting: Array.sort mutates in place, and the audit belongs to the loaded state.
+		// Compare as instants, not strings, so offsets or missing milliseconds can't break the order.
+		// The sort is stable, so entries with the same timestamp keep the order the API gave them.
+		return [...(this.detail?.audit ?? [])].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
 	}
 
 	/** A decision (approve or reject) needs BOTH: the CR is awaiting one, and the user holds an approve policy. */

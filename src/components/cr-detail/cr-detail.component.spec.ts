@@ -32,6 +32,41 @@ describe('CrDetailComponent', () => {
 		expect(approveBtn.disabled).toBe(true);
 	});
 
+	describe('timeline', () => {
+		const renderedActions = (f: ComponentFixture<CrDetailComponent>): string[] =>
+			Array.from(f.nativeElement.querySelectorAll('.cr-timeline__action') as NodeListOf<HTMLElement>).map((el) =>
+				(el.textContent ?? '').trim(),
+			);
+
+		it('renders entries oldest-first when the API returns them newest-first', async () => {
+			const fixture = await render(users.approver, 'CR-1'); // fixture audit: SEND_FOR_APPROVAL, SUBMIT, CREATE
+			expect(renderedActions(fixture)).toEqual(['CREATE', 'SUBMIT', 'SEND_FOR_APPROVAL']);
+		});
+
+		it('keeps an already-chronological audit in the same order', async () => {
+			const fixture = await render(users.approver, 'CR-2');
+			expect(renderedActions(fixture)).toEqual(['CREATE', 'APPROVE', 'APPLY']);
+		});
+
+		it('does not reorder the loaded audit itself', async () => {
+			const fixture = await render(users.approver, 'CR-1');
+			expect(fixture.componentInstance.detail?.audit.map((e) => e.action)).toEqual(['SEND_FOR_APPROVAL', 'SUBMIT', 'CREATE']);
+		});
+
+		it('orders by time, not by string, when offsets differ', async () => {
+			const fixture = await render(users.approver, 'CR-3');
+			const detail = fixture.componentInstance.detail;
+			if (!detail) throw new Error('CR-3 did not load');
+			// 10:00+03:00 is 07:00Z, so it happened BEFORE 08:00Z even though it sorts after it as text.
+			detail.audit = [
+				{ action: 'LATER', byUserId: 'a', at: '2026-03-03T08:00:00Z' },
+				{ action: 'EARLIER', byUserId: 'a', at: '2026-03-03T10:00:00+03:00' },
+			];
+			fixture.detectChanges();
+			expect(renderedActions(fixture)).toEqual(['EARLIER', 'LATER']);
+		});
+	});
+
 	describe('permission gating (status AND policy)', () => {
 		const approveBtn = (f: ComponentFixture<CrDetailComponent>): HTMLButtonElement => f.nativeElement.querySelector('.cr-actions__approve');
 		const rejectSection = (f: ComponentFixture<CrDetailComponent>): HTMLElement | null =>
