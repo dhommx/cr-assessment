@@ -31,4 +31,27 @@ describe('CrDetailComponent', () => {
 		const approveBtn: HTMLButtonElement = fixture.nativeElement.querySelector('.cr-actions__approve');
 		expect(approveBtn.disabled).toBe(true);
 	});
+
+	describe('permission gating (status AND policy)', () => {
+		const approveBtn = (f: ComponentFixture<CrDetailComponent>): HTMLButtonElement => f.nativeElement.querySelector('.cr-actions__approve');
+		const rejectSection = (f: ComponentFixture<CrDetailComponent>): HTMLElement | null =>
+			f.nativeElement.querySelector('.cr-actions__reject');
+
+		it('enables Approve and offers Reject to an approver on a pending CR', async () => {
+			const fixture = await render(users.approver, 'CR-1'); // cr_a_o + PENDING_APPROVAL
+			expect(approveBtn(fixture).disabled).toBe(false);
+			expect(rejectSection(fixture)).not.toBeNull();
+		});
+
+		it('does not offer Reject to a read-only viewer on a pending CR', async () => {
+			const fixture = await render(users.viewer, 'CR-1');
+			expect(rejectSection(fixture)).toBeNull();
+		});
+
+		it('disables Approve and hides Reject for an approver when the CR is not pending', async () => {
+			const fixture = await render(users.approver, 'CR-2'); // APPLIED: nothing left to decide
+			expect(approveBtn(fixture).disabled).toBe(true);
+			expect(rejectSection(fixture)).toBeNull();
+		});
+	});
 });
