@@ -56,8 +56,16 @@
 		<section class="cr-actions">
 			<p *ngIf="actionError" class="cr-actions__error" role="alert">{{ actionError }}</p>
 			<p *ngIf="submitting" class="cr-actions__pending" role="status">Submitting your decision…</p>
+			<p *ngIf="actionsUnavailableReason as reason" class="cr-actions__unavailable" id="cr-actions-unavailable">{{ reason }}</p>
 
-			<button type="button" class="cr-actions__approve" [disabled]="!canApprove || submitting" (click)="approve()">
+			<!-- Approve stays visible but disabled when not allowed; the reason above says why (and is linked for screen readers). -->
+			<button
+				type="button"
+				class="cr-actions__approve"
+				[disabled]="!canApprove || submitting"
+				[attr.aria-describedby]="actionsUnavailableReason ? 'cr-actions-unavailable' : null"
+				(click)="approve()"
+			>
 				Approve
 			</button>
 

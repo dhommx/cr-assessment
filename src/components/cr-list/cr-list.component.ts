@@ -48,6 +48,21 @@ export class CrListComponent implements OnInit {
 		}
 	}
 
+	/**
+	 * Reflect a change made elsewhere (e.g. a decision on the detail page) in the matching row, without
+	 * reloading the whole list. Only the summary fields are copied; unknown ids are ignored.
+	 */
+	updateRow(cr: CrSummary): void {
+		const rows = this.state.data;
+		if (this.state.status !== 'loaded' || !rows) return;
+		this.state = {
+			...this.state,
+			data: rows.map((row) =>
+				row.id === cr.id ? { ...row, title: cr.title, status: cr.status, delta: cr.delta, updatedAt: cr.updatedAt } : row,
+			),
+		};
+	}
+
 	onFilterChange(value: string): void {
 		this.statusFilter = value as CrStatus | 'ALL';
 	}

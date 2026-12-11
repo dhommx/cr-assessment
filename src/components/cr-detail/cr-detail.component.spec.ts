@@ -160,6 +160,98 @@ describe('CrDetailComponent', () => {
 		});
 	});
 
+	describe('page states and read-only explanation', () => {
+		const wait = (ms = 0): Promise<void> => jest.advanceTimersByTimeAsync(ms);
+		beforeEach(() => jest.useFakeTimers());
+		afterEach(() => jest.useRealTimers());
+
+		/** Create the page but let the test configure the API before the first load starts. */
+		function create(user: ReqUser, id: string): { fixture: ComponentFixture<CrDetailComponent>; api: CrApiService } {
+			TestBed.configureTestingModule({
+				imports: [CrDetailComponent],
+				providers: [{ provide: SessionService, useValue: { user } }],
+			});
+			const fixture = TestBed.createComponent(CrDetailComponent);
+			fixture.componentInstance.id = id;
+			return { fixture, api: TestBed.inject(CrApiService) };
+		}
+		const q = (f: ComponentFixture<CrDetailComponent>, sel: string): HTMLElement | null => f.nativeElement.querySelector(sel);
+
+		it('shows a loading message (and nothing else) while the change request is loading', async () => {
+			const { fixture, api } = create(users.approver, 'CR-1');
+			api.latencyMs = 1000;
+			fixture.detectChanges();
+			await wait(500);
+			fixture.detectChanges();
+			expect(q(fixture, '.cr-detail__loading')?.textContent).toContain('Loading change request');
+			expect(q(fixture, '.cr-detail__header')).toBeNull();
+			await wait(500);
+			fixture.detectChanges();
+			expect(q(fixture, '.cr-detail__loading')).toBeNull();
+			expect(q(fixture, '.cr-detail__header')).not.toBeNull();
+		});
+
+		it('shows an error with Retry when loading fails, and Retry recovers', async () => {
+			const { fixture, api } = create(users.approver, 'CR-1');
+			api.failNext = true;
+			fixture.detectChanges();
+			await wait();
+			fixture.detectChanges();
+			expect(q(fixture, '.cr-detail__error')?.textContent).toContain('Network error');
+			(q(fixture, '.cr-detail__error button') as HTMLButtonElement).click();
+			await wait();
+			fixture.detectChanges();
+			expect(q(fixture, '.cr-detail__error')).toBeNull();
+			expect(q(fixture, '.cr-detail__header h2')?.textContent).toContain('Add 1 unit of SKU-A');
+		});
+
+		it("treats another org's change request as not found", async () => {
+			const { fixture } = create(users.approver, 'CR-9'); // CR-9 belongs to org-beta
+			fixture.detectChanges();
+			await wait();
+			fixture.detectChanges();
+			expect(q(fixture, '.cr-detail__error')?.textContent).toContain('Not found');
+		});
+
+		it('explains why a read-only viewer has no actions, and links it to the disabled Approve button', async () => {
+			const { fixture } = create(users.viewer, 'CR-1');
+			fixture.detectChanges();
+			await wait();
+			fixture.detectChanges();
+			expect(q(fixture, '.cr-actions__unavailable')?.textContent).toContain('read-only access');
+			expect(q(fixture, '.cr-actions__approve')?.getAttribute('aria-describedby')).toBe('cr-actions-unavailable');
+		});
+
+		it('explains that a finished change request needs no decision', async () => {
+			const { fixture } = create(users.approver, 'CR-2');
+			fixture.detectChanges();
+			await wait();
+			fixture.detectChanges();
+			expect(q(fixture, '.cr-actions__unavailable')?.textContent).toContain('No decision needed: this change request is APPLIED');
+		});
+
+		it('shows no explanation when the approver can act', async () => {
+			const { fixture } = create(users.approver, 'CR-1');
+			fixture.detectChanges();
+			await wait();
+			fixture.detectChanges();
+			expect(q(fixture, '.cr-actions__unavailable')).toBeNull();
+			expect(q(fixture, '.cr-actions__approve')?.getAttribute('aria-describedby')).toBeNull();
+		});
+
+		it('emits the updated change request after a decision so other views can update', async () => {
+			const { fixture } = create(users.approver, 'CR-1');
+			fixture.detectChanges();
+			await wait();
+			const emitted: string[] = [];
+			fixture.componentInstance.changed.subscribe((cr) => emitted.push(`${cr.id}:${cr.status}`));
+			const done = fixture.componentInstance.approve();
+			await wait();
+			await done;
+			expect(emitted).toEqual(['CR-1:APPROVED']);
+		});
+	});
+
 	describe('permission gating (status AND policy)', () => {
 		const approveBtn = (f: ComponentFixture<CrDetailComponent>): HTMLButtonElement => f.nativeElement.querySelector('.cr-actions__approve');
 		const rejectSection = (f: ComponentFixture<CrDetailComponent>): HTMLElement | null =>

@@ -1,4 +1,4 @@
-import { Component, Input, OnChanges, OnInit, SimpleChanges } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { AbstractControl, FormControl, ReactiveFormsModule, ValidationErrors } from '@angular/forms';
 import { CrApiService } from '../../api/cr-api.service';
@@ -30,6 +30,8 @@ export function requiredReason(control: AbstractControl<string>): ValidationErro
 })
 export class CrDetailComponent implements OnInit, OnChanges {
 	@Input() id!: string;
+	/** Emits the CR after a decision changed it (or after a re-read), so other views (the list) can update. */
+	@Output() changed = new EventEmitter<CrDetail>();
 
 	state: ViewState<CrDetail> = idle();
 	submitting = false;
@@ -85,7 +87,16 @@ export class CrDetailComponent implements OnInit, OnChanges {
 		return [...(this.detail?.audit ?? [])].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
 	}
 
-	/** A decision (approve or reject) needs BOTH: the CR is awaiting one, and the user holds an approve policy. */
+	
+	get actionsUnavailableReason(): string | null {
+		const cr = this.detail;
+		if (!cr) return null;
+		if (!canApprovePolicy(this.session.user))
+			return 'You have read-only access: you can view this change request but not approve or reject it.';
+		if (cr.status !== 'PENDING_APPROVAL') return `No decision needed: this change request is ${cr.status}.`;
+		return null;
+	}
+
 	private get canDecide(): boolean {
 		return this.detail?.status === 'PENDING_APPROVAL' && canApprovePolicy(this.session.user);
 	}
@@ -137,6 +148,7 @@ export class CrDetailComponent implements OnInit, OnChanges {
 		try {
 			const updated = await call(cr, new Date().toISOString());
 			if (this.detail?.id === cr.id) this.state = { status: 'loaded', data: updated };
+			this.changed.emit(updated);
 			return true;
 		} catch (err) {
 			this.actionError = `Couldn't ${label} this change request: ${(err as Error).message}. Please try again.`;
@@ -152,6 +164,7 @@ export class CrDetailComponent implements OnInit, OnChanges {
 		try {
 			const latest = await this.api.getChangeRequest(this.session.user, id);
 			if (this.detail?.id === id) this.state = { status: 'loaded', data: latest };
+			this.changed.emit(latest);
 		} catch {
 			// The page still shows the last known state and actionError explains what happened.
 		}
