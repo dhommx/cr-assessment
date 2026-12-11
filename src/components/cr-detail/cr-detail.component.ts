@@ -87,7 +87,6 @@ export class CrDetailComponent implements OnInit, OnChanges {
 		return [...(this.detail?.audit ?? [])].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
 	}
 
-	
 	get actionsUnavailableReason(): string | null {
 		const cr = this.detail;
 		if (!cr) return null;
