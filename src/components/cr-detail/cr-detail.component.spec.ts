@@ -1,9 +1,10 @@
+import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CrDetailComponent } from './cr-detail.component';
 import { SessionService } from '../../session/session.service';
 import { CrApiService } from '../../api/cr-api.service';
 import { users } from '../../api/fixtures';
-import { ReqUser } from '../../models/cr.models';
+import { CrDetail, ReqUser } from '../../models/cr.models';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -269,6 +270,75 @@ describe('CrDetailComponent', () => {
 			void fixture.componentInstance.approve();
 			await wait();
 			expect(approveSpy).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('switching to another change request', () => {
+		/** Binds [id] the same way the app shell does, so changing it goes through Angular's input change. */
+		@Component({
+			standalone: true,
+			imports: [CrDetailComponent],
+			template: '<app-cr-detail [id]="id"></app-cr-detail>',
+		})
+		class HostComponent {
+			id = 'CR-1';
+		}
+
+		const wait = (ms = 0): Promise<void> => jest.advanceTimersByTimeAsync(ms);
+		beforeEach(() => jest.useFakeTimers());
+		afterEach(() => jest.useRealTimers());
+
+		async function setup(): Promise<{ host: ComponentFixture<HostComponent>; api: CrApiService }> {
+			TestBed.configureTestingModule({
+				imports: [HostComponent],
+				providers: [{ provide: SessionService, useValue: { user: users.approver } }],
+			});
+			const host = TestBed.createComponent(HostComponent);
+			const api = TestBed.inject(CrApiService);
+			host.detectChanges();
+			await wait();
+			host.detectChanges();
+			return { host, api };
+		}
+		const title = (f: ComponentFixture<HostComponent>): string =>
+			((f.nativeElement as HTMLElement).querySelector('.cr-detail__header h2')?.textContent ?? '').trim();
+		function select(f: ComponentFixture<HostComponent>, id: string): void {
+			f.componentInstance.id = id;
+			f.detectChanges();
+		}
+
+		it('loads and shows the newly selected change request', async () => {
+			const { host } = await setup();
+			expect(title(host)).toBe('Add 1 unit of SKU-A');
+			select(host, 'CR-2');
+			await wait();
+			host.detectChanges();
+			expect(title(host)).toBe('Replace SKU-B supplier');
+		});
+
+		it('shows the newer selection even if the older request answers last', async () => {
+			const { host, api } = await setup();
+			// CR-2 is slow, CR-3 is fast: the user clicks CR-2, then CR-3 before CR-2 has answered.
+			const real = api.getChangeRequest.bind(api);
+			jest
+				.spyOn(api, 'getChangeRequest')
+				.mockImplementation((user, id) =>
+					id === 'CR-2' ? new Promise<CrDetail>((resolve) => setTimeout(() => resolve(real(user, id)), 1000)) : real(user, id),
+				);
+			select(host, 'CR-2');
+			select(host, 'CR-3');
+			await jest.runAllTimersAsync();
+			host.detectChanges();
+			expect(title(host)).toBe('Extend agreement term');
+		});
+
+		it('does not carry a typed reject reason over to the next change request', async () => {
+			const { host } = await setup();
+			const detail = host.debugElement.children[0].componentInstance as CrDetailComponent;
+			detail.rejectControl.setValue('Reason meant for CR-1');
+			select(host, 'CR-9'); // other org: will fail to load, which is fine here
+			await wait();
+			expect(detail.rejectControl.value).toBe('');
 		});
 	});
 });

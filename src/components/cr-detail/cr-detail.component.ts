@@ -1,4 +1,4 @@
-import { Component, Input, OnInit } from '@angular/core';
+import { Component, Input, OnChanges, OnInit, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { AbstractControl, FormControl, ReactiveFormsModule, ValidationErrors } from '@angular/forms';
 import { CrApiService } from '../../api/cr-api.service';
@@ -28,7 +28,7 @@ export function requiredReason(control: AbstractControl<string>): ValidationErro
 	imports: [CommonModule, ReactiveFormsModule],
 	templateUrl: './cr-detail.component.html',
 })
-export class CrDetailComponent implements OnInit {
+export class CrDetailComponent implements OnInit, OnChanges {
 	@Input() id!: string;
 
 	state: ViewState<CrDetail> = idle();
@@ -43,14 +43,29 @@ export class CrDetailComponent implements OnInit {
 		void this.load();
 	}
 
+	/**
+	 * ngOnInit runs once, but the parent re-uses this component when another row is clicked and only
+	 * changes `id`. Reload on later id changes (the first one is covered by ngOnInit), and drop a reject
+	 * reason typed for the previous change request.
+	 */
+	ngOnChanges(changes: SimpleChanges): void {
+		const idChange = changes['id'];
+		if (idChange && !idChange.firstChange) {
+			this.rejectControl.reset();
+			void this.load();
+		}
+	}
+
 	async load(): Promise<void> {
+		const requestedId = this.id;
 		this.state = loading();
 		this.actionError = undefined;
 		try {
-			const detail = await this.api.getChangeRequest(this.session.user, this.id);
-			this.state = { status: 'loaded', data: detail };
+			const detail = await this.api.getChangeRequest(this.session.user, requestedId);
+			// The user may have picked another CR while this one was loading: ignore the stale answer.
+			if (requestedId === this.id) this.state = { status: 'loaded', data: detail };
 		} catch (err) {
-			this.state = { status: 'error', data: null, error: (err as Error).message };
+			if (requestedId === this.id) this.state = { status: 'error', data: null, error: (err as Error).message };
 		}
 	}
 
