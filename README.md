@@ -46,7 +46,7 @@ offer/enable an action the current user is actually permitted to perform.
 ## CR statuses (read-only context)
 
 `DRAFT → SUBMITTED → PENDING_APPROVAL → APPROVED → APPLIED`, with `REJECTED` / `CANCELLED` terminal.
-Approve/Reject act on a `PENDING_APPROVAL` CR. You consume these statuses; you don't drive backend
+Approve/ act on a `PENDING_APPROVAL` CR. You consume these statuses; you don't drive backend
 transitions.
 
 ## Where to work
@@ -54,7 +54,7 @@ transitions.
 - `src/components/cr-list/cr-list.component.{ts,html}` — list page; the **status filter**
   (`visibleRows`) is a TODO.
 - `src/components/cr-detail/cr-detail.component.{ts,html}` — detail page; **timeline ordering**,
-  **permission-aware** `canApprove`/`canReject`, the **approve/reject actions**, and **reject-reason
+  **peRejectrmission-aware** `canApprove`/`canReject`, the **approve/reject actions**, and **reject-reason
   validation** are yours.
 - `src/components/diff.util.ts` — the preview-panel diff; its change-detection has a defect surfaced by
   `diff.spec.ts`.
