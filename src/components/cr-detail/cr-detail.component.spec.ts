@@ -34,6 +34,54 @@ describe('CrDetailComponent', () => {
 		expect(approveBtn.disabled).toBe(true);
 	});
 
+	describe('diff / preview panel', () => {
+		type RenderedRow = { sku: string; kind: string | null; label: string; before: string; after: string };
+		const text = (el: Element | null): string => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+		const rows = (f: ComponentFixture<CrDetailComponent>): RenderedRow[] =>
+			Array.from(f.nativeElement.querySelectorAll('.cr-diff__row') as NodeListOf<HTMLElement>).map((tr) => ({
+				sku: text(tr.querySelector('td')),
+				kind: tr.getAttribute('data-kind'),
+				label: text(tr.querySelector('.cr-diff__kind')),
+				before: text(tr.querySelector('.cr-diff__before')),
+				after: text(tr.querySelector('.cr-diff__after')),
+			}));
+
+		it('renders a changed and an unchanged line with before/after values (CR-1)', async () => {
+			const fixture = await render(users.approver, 'CR-1');
+			expect(rows(fixture)).toEqual([
+				{ sku: 'SKU-A', kind: 'changed', label: 'changed', before: 'Widget A: 10 × USD 500.00', after: 'Widget A: 11 × USD 500.00' },
+				{ sku: 'SKU-B', kind: 'unchanged', label: 'unchanged', before: 'Widget B: 30 × USD 100.00', after: 'Widget B: 30 × USD 100.00' },
+			]);
+		});
+
+		it('makes a description-only change visible, not just labelled (CR-2)', async () => {
+			const fixture = await render(users.approver, 'CR-2');
+			const [row] = rows(fixture);
+			expect(row.kind).toBe('changed');
+			expect(row.before).toContain('Widget B:');
+			expect(row.after).toContain('Widget B (new supplier):');
+		});
+
+		it('renders added and removed lines with a dash on the missing side', async () => {
+			const fixture = await render(users.approver, 'CR-3');
+			const detail = fixture.componentInstance.detail;
+			if (!detail) throw new Error('CR-3 did not load');
+			detail.baselineLineItems = [{ sku: 'OLD', description: 'Old item', quantity: 1, unitPrice: 10 }];
+			detail.proposedLineItems = [{ sku: 'NEW', description: 'New item', quantity: 2, unitPrice: 20 }];
+			fixture.detectChanges();
+			expect(rows(fixture)).toEqual([
+				{ sku: 'OLD', kind: 'removed', label: 'removed', before: 'Old item: 1 × USD 10.00', after: '—' },
+				{ sku: 'NEW', kind: 'added', label: 'added', before: '—', after: 'New item: 2 × USD 20.00' },
+			]);
+		});
+
+		it('shows baseline total, new total and delta as money (CR-1)', async () => {
+			const fixture = await render(users.approver, 'CR-1');
+			const totals = text(fixture.nativeElement.querySelector('.cr-detail__totals'));
+			expect(totals).toBe('USD 8,000.00 → USD 8,500.00 (Δ USD 500.00)');
+		});
+	});
+
 	describe('timeline', () => {
 		const renderedActions = (f: ComponentFixture<CrDetailComponent>): string[] =>
 			Array.from(f.nativeElement.querySelectorAll('.cr-timeline__action') as NodeListOf<HTMLElement>).map((el) =>
