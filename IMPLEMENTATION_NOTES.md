@@ -1,8 +1,5 @@
 # Implementation Notes
 
-> Fill this in as part of your submission. 1–2 pages, bullet points are fine. Delete these
-> instructions before submitting.
-
 ## 1. What I changed
 <!-- Grouped by task: bugs fixed and features implemented (component + template). -->
 Task 1 – Comparison Logic and Permissions
@@ -102,7 +99,7 @@ Deliberately skipped
 
 ## 6. Where I used AI
 - I used an AI assistant (Claude) throughout the project, as the brief allows.
-- Understanding: it helped me learn the codebase it uses (lifecycle hooks, @Input/@Output, reactive forms, ViewState, the mock API's timing).
+- Understanding: it helped me learn the codebase and the Angular concepts it uses (lifecycle hooks, @Input/@Output, reactive forms, ViewState, the mock API's timing).
 - Implementation: for each task it suggested the code changes, and most of the new tests were written with its help.
 - How I worked with it: I went task by task, asked it to explain every part I did not understand (for example ngOnChanges, EventEmitter, runAction and the stale-response check), ran the tests and the app after each change, and made each commit myself.
 - I understand the code I am submitting and can explain it.
